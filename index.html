@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Geometry Dash HTML5</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #000;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            font-family: 'Arial Black', Gadget, sans-serif;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        .game-container {
+            position: relative;
+            box-shadow: 0 20px 60px rgba(0, 212, 255, 0.3);
+            border: 4px solid #00d4ff;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+            background-color: #002b3d;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="game-container">
+        <canvas id="geometryCanvas" width="800" height="450"></canvas>
+    </div>
+
+    <script>
+        const canvas = document.getElementById("geometryCanvas");
+        const ctx = canvas.getContext("2d");
+
+        // États et contrôles
+        let isPressing = false;
+        let gameStarted = false;
+        let gameOver = false;
+        let score = 0;
+        let attempt = 1;
+
+        // Configuration de la physique GD
+        const gravity = 1.3;
+        const jumpForce = -17;
+        const gameSpeed = 7.5; // Vitesse de défilement rapide
+
+        // Sol
+        const groundHeight = 100;
+        const groundY = canvas.height - groundHeight;
+
+        // Le Cube
+        const player = {
+            x: 120,
+            y: groundY - 40,
+            size: 40,
+            vy: 0,
+            isGrounded: true,
+            rotation: 0,
+            targetRotation: 0,
+            particles: []
+        };
+
+        // Gestion des obstacles (Pics et Blocs)
+        let obstacles = [];
+        let obstacleTimer = 0;
+
+        function resetGame() {
+            player.y = groundY - player.size;
+            player.vy = 0;
+            player.isGrounded = true;
+            player.rotation = 0;
+            player.targetRotation = 0;
+            player.particles = [];
+            obstacles = [];
+            obstacleTimer = 0;
+            score = 0;
+            gameOver = false;
+        }
+
+        // Inputs (Clavier, Souris, Tactile)
+        window.addEventListener("keydown", (e) => {
+            if (e.code === "Space" || e.code === "ArrowUp") {
+                e.preventDefault();
+                if (gameOver) { attempt++; resetGame(); }
+                else if (!gameStarted) { gameStarted = true; }
+                isPressing = true;
+            }
+        });
+        window.addEventListener("keyup", (e) => {
+            if (e.code === "Space" || e.code === "ArrowUp") {
+                isPressing = false;
+            }
+        });
+        canvas.addEventListener("mousedown", () => {
+            if (gameOver) { attempt++; resetGame(); }
+            else if (!gameStarted) { gameStarted = true; }
+            isPressing = true;
+        });
+        window.addEventListener("mouseup", () => { isPressing = false; });
+        canvas.addEventListener("touchstart", (e) => {
+            e.preventDefault();
+            if (gameOver) { attempt++; resetGame(); }
+            else if (!gameStarted) { gameStarted = true; }
+            isPressing = true;
+        });
+        window.addEventListener("touchend", () => { isPressing = false; });
+
+        // Génération d'obstacles typiques de Geometry Dash
+        function spawnObstacle() {
+            const r = Math.random();
+            if (r < 0.35) {
+                // Un seul pic simple
+                obstacles.push({ type: "spike", x: canvas.width, w: 34, h: 38 });
+            } else if (r < 0.6) {
+                // Double pic
+                obstacles.push({ type: "spike", x: canvas.width, w: 34, h: 38 });
+                obstacles.push({ type: "spike", x: canvas.width + 30, w: 34, h: 38 });
+            } else if (r < 0.8) {
+                // Un bloc suivi d'un pic
+                obstacles.push({ type: "block", x: canvas.width, w: 40, h: 40 });
+                obstacles.push({ type: "spike", x: canvas.width + 40, w: 34, h: 38 });
+            } else {
+                // Une petite plateforme en hauteur de 2 blocs
+                obstacles.push({ type: "block", x: canvas.width, w: 40, h: 40 });
+                obstacles.push({ type: "block", x: canvas.width + 40, w: 40, h: 40 });
+            }
+        }
+
+        // Boucle de mise à jour
+        function update() {
+            // Nettoyage de l'écran
+            ctx.fillStyle = "#001a26";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // DESSIN DU FOND (Grille néon GD)
+            ctx.strokeStyle = "#002d3f";
+            ctx.lineWidth = 2;
+            let gridSpacing = 50;
+            let scrollOffset = gameStarted && !gameOver ? (Date.now() * 0.1) % gridSpacing : 0;
+            
+            for (let x = -scrollOffset; x < canvas.width; x += gridSpacing) {
+                ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, groundY); ctx.stroke();
+            }
+            for (let y = 0; y < groundY; y += gridSpacing) {
+                ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+            }
+
+            if (gameStarted && !gameOver) {
+                score++;
+
+                // Physique du saut (Auto-jump si on reste appuyé comme dans le vrai jeu)
+                if (isPressing && player.isGrounded) {
+                    player.vy = jumpForce;
+                    player.isGrounded = false;
+                    player.targetRotation += Math.PI / 2; // +90 degrés
+                }
+
+                // Application de la gravité
+                player.vy += gravity;
+                player.y += player.vy;
+
+                // Collision avec le sol principal
+                if (player.y >= groundY - player.size) {
+                    player.y = groundY - player.size;
+                    player.vy = 0;
+                    player.isGrounded = true;
+                    // Caler la rotation nette au sol
+                    player.rotation = Math.round(player.rotation / (Math.PI / 2)) * (Math.PI / 2);
+                    player.targetRotation = player.rotation;
+                }
+
+                // Animation fluide de rotation pendant le saut
+                if (!player.isGrounded) {
+                    player.rotation += 0.09;
+                }
+
+                // Gestion des particules de traînée au sol
+                if (player.isGrounded) {
+                    if (Math.random() < 0.4) {
+                        player.particles.push({
+                            x: player.x,
+                            y: groundY - 2 - Math.random() * 6,
+                            size: Math.random() * 4 + 2,
+                            life: 1
+                        });
+                    }
+                }
+
+                // Génération des vagues d'obstacles
+                obstacleTimer--;
+                if (obstacleTimer <= 0) {
+                    spawnObstacle();
+                    obstacleTimer = Math.floor(Math.random() * 40) + 70; // Intervalle aléatoire équilibré
+                }
+            }
+
+            // Mise à jour et dessin des particules
+            player.particles.forEach((p, idx) => {
+                p.x -= gameSpeed * 0.5;
+                p.life -= 0.04;
+                ctx.fillStyle = `rgba(0, 212, 255, ${p.life})`;
+                ctx.fillRect(p.x, p.y, p.size, p.size);
+                if (p.life <= 0) player.particles.splice(idx, 1);
+            });
+
+            // GESTION ET COMPORTEMENT DES OBSTACLES
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                let obs = obstacles[i];
+                if (gameStarted && !gameOver) obs.x -= gameSpeed;
+
+                // Dessin des pics originaux (Triangles stylisés avec bordure)
+                if (obs.type === "spike") {
+                    ctx.fillStyle = "#ff2244";
+                    ctx.beginPath();
+                    ctx.moveTo(obs.x, groundY);
+                    ctx.lineTo(obs.x + obs.w / 2, groundY - obs.h);
+                    ctx.lineTo(obs.x + obs.w, groundY);
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.strokeStyle = "#ffffff";
+                    ctx.lineWidth = 1.5;
+                    ctx.stroke();
+                } 
+                // Dessin des blocs solides
+                else if (obs.type === "block") {
+                    ctx.fillStyle = "#225577";
+                    ctx.fillRect(obs.x, groundY - obs.h, obs.w, obs.h);
+                    ctx.strokeStyle = "#00d4ff";
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(obs.x, groundY - obs.h, obs.w, obs.h);
+                }
+
+                // Détection de collision AABB précise (Style Geometry Dash)
+                let pLeft = player.x + 4, pRight = player.x + player.size - 4;
+                let pTop = player.y + 4, pBottom = player.y + player.size;
+                
+                let oLeft = obs.x, oRight = obs.x + obs.w;
+                let oTop = groundY - obs.h, oBottom = groundY;
+
+                if (pRight > oLeft && pLeft < oRight && pBottom > oTop && pTop < oBottom) {
+                    // Si on fonce sur le mur d'un bloc = crash
+                    if (obs.type === "block" && pRight - gameSpeed <= oLeft + 2 && pBottom > oTop + 6) {
+                        gameOver = true;
+                    } 
+                    // Si on atterrit sur le bloc de manière stable
+                    else if (obs.type === "block" && player.vy > 0 && pBottom <= oTop + player.vy + 2) {
+                        player.y = oTop - player.size;
+                        player.vy = 0;
+                        player.isGrounded = true;
+                        player.rotation = Math.round(player.rotation / (Math.PI / 2)) * (Math.PI / 2);
+                        player.targetRotation = player.rotation;
+                    } 
+                    // Pics ou chocs critiques
+                    else {
+                        gameOver = true;
+                    }
+                }
+
+                // Supprimer les obstacles hors champ
+                if (obs.x + obs.w < 0) obstacles.splice(i, 1);
+            }
+
+            // DESSIN DU CUBE (Icône originale GD avec les deux yeux)
+            ctx.save();
+            ctx.translate(player.x + player.size / 2, player.y + player.size / 2);
+            ctx.rotate(player.rotation);
+
+            // Corps extérieur du cube (Vert Fluo)
+            ctx.fillStyle = "#00ff66";
+            ctx.fillRect(-player.size / 2, -player.size / 2, player.size, player.size);
+            
+            // Bordure noire interne
+            ctx.strokeStyle = "#000000";
+            ctx.lineWidth = 3;
+            ctx.strokeRect(-player.size / 2 + 1.5, -player.size / 2 + 1.5, player.size - 3, player.size - 3);
+
+            // Carré bleu intérieur emblématique
+            ctx.fillStyle = "#00d4ff";
+            ctx.fillRect(-player.size / 4, -player.size / 4, player.size / 2, player.size / 2);
+            ctx.strokeRect(-player.size / 4, -player.size / 4, player.size / 2, player.size / 2);
+
+            // Les deux carrés des yeux
+            ctx.fillStyle = "#000";
+            ctx.fillRect(-12, -12, 6, 6);
+            ctx.fillRect(6, -12, 6, 6);
+
+            ctx.restore();
+
+            // DESSIN DU SOL GD (Ligne lumineuse et hachures)
+            ctx.fillStyle = "#00111a";
+            ctx.fillRect(0, groundY, canvas.width, groundHeight);
+            
+            ctx.strokeStyle = "#00d4ff";
+            ctx.lineWidth = 4;
+            ctx.beginPath(); ctx.moveTo(0, groundY); ctx.lineTo(canvas.width, groundY); ctx.stroke();
+
+            ctx.strokeStyle = "#002a3a";
+            ctx.lineWidth = 2;
+            for(let i = (gameStarted && !gameOver ? -(Date.now() * 0.25) % 30 : 0); i < canvas.width; i += 30) {
+                ctx.beginPath(); ctx.moveTo(i, groundY); ctx.lineTo(i - 15, canvas.height); ctx.stroke();
+            }
+
+            // TEXTES ET INTERFACES D'INFORMATIONS
+            ctx.fillStyle = "#ffffff";
+            ctx.textAlign = "center";
+
+            if (!gameStarted) {
+                ctx.font = "30px 'Arial Black'";
+                ctx.fillText("GEOMETRY DASH", canvas.width / 2, canvas.height / 2 - 40);
+                ctx.font = "18px 'Arial Black'";
+                ctx.fillStyle = "#00d4ff";
+                ctx.fillText("CLIQUE OU ESPACE POUR SAUTER", canvas.width / 2, canvas.height / 2 + 10);
+            } else if (gameOver) {
+                ctx.fillStyle = "#ff2244";
+                ctx.font = "36px 'Arial Black'";
+                ctx.fillText("GAME OVER", canvas.width / 2, canvas.height / 2 - 20);
+                ctx.fillStyle = "#ffffff";
+                ctx.font = "20px 'Arial Black'";
+                ctx.fillText(`ATTEMPT ${attempt}`, canvas.width / 2, canvas.height / 2 + 25);
+            } else {
+                // Affichage fluide du score
+                ctx.font = "22px 'Arial Black'";
+                ctx.fillText(`SCORE : ${Math.floor(score / 5)}`, canvas.width / 2, 45);
+            }
+
+            requestAnimationFrame(update);
+        }
+
+        update();
+    </script>
+</body>
+</html>
